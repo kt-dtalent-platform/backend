@@ -79,6 +79,7 @@ public class RequestPublishRepository {
      * 지금 이 순간의 대상 장학생을 request_targets에 복사한다(스냅샷). 넣은 인원을 돌려준다.
      * 기수를 지정했으면 그 기수, 아니면 프로그램의 모든 기수.
      * 재학 중이고 비활성·삭제되지 않은 장학생 계정만 넣는다 (잠금은 잠깐이라 포함).
+     * 이미 대상인 장학생은 건너뛴다. 공개 뒤 [대상 다시 맞추기]도 같은 조건으로 빠진 사람만 더한다
      */
     public int insertTargets(long requestId, long programId, Long cohortId, Instant now) {
         String cohortCondition = cohortId == null ? "" : " AND sp.cohort_id = :cohortId";
@@ -93,6 +94,9 @@ public class RequestPublishRepository {
               AND u.role = 'SCHOLAR'
               AND u.status <> 'INACTIVE'
               AND u.deleted_at IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM request_targets x WHERE x.request_id = :requestId AND x.scholar_id = sp.user_id
+              )
             """ + cohortCondition)
             .param("requestId", requestId)
             .param("now", UtcDateTimes.toDb(now))
@@ -101,6 +105,11 @@ public class RequestPublishRepository {
             statement = statement.param("cohortId", cohortId);
         }
         return statement.update();
+    }
+
+    public int countTargets(long requestId) {
+        return jdbc.sql("SELECT COUNT(*) FROM request_targets WHERE request_id = :id")
+            .param("id", requestId).query(Integer.class).single();
     }
 
     /** 작성 중일 때만 공개로 바꾼다. 바꾼 줄 수를 돌려준다(0 또는 1). */
