@@ -30,12 +30,15 @@ public class RequestController {
     private final RequestListRepository listRepository;
     private final RequestService requestService;
     private final RequestPublishService publishService;
+    private final RequestTargetSyncService targetSyncService;
 
     public RequestController(RequestListRepository listRepository, RequestService requestService,
-                             RequestPublishService publishService) {
+                             RequestPublishService publishService,
+                             RequestTargetSyncService targetSyncService) {
         this.listRepository = listRepository;
         this.requestService = requestService;
         this.publishService = publishService;
+        this.targetSyncService = targetSyncService;
     }
 
     @Operation(
@@ -164,7 +167,7 @@ public class RequestController {
             작성 중(DRAFT)인 요청을 공개해 진행 중(IN_PROGRESS)으로 바꿉니다. 담당자 전용 API이며, 본문은 없습니다.
             공개하는 순간 템플릿 항목을 이 요청의 입력 항목으로 복사하고, 대상 장학생을 확정합니다.
             대상: 기수를 지정했으면 그 기수, 아니면 프로그램의 모든 기수에서 재학(ENROLLED) 중인 장학생.
-            공개 뒤 등록된 장학생은 대상에 들어가지 않습니다.""",
+            공개 뒤 등록된 장학생은 대상 다시 맞추기(POST /v1/requests/{requestId}/targets/sync)로 추가합니다.""",
         responses = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "공개 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
@@ -188,5 +191,35 @@ public class RequestController {
         HttpServletRequest request
     ) {
         return ApiResponse.success(publishService.publish(requestId), request.getRequestURI());
+    }
+
+    @Operation(
+        summary = "대상 다시 맞추기",
+        description = """
+            진행 중인 요청에 공개 뒤 대상이 될 수 있게 된 장학생을 더합니다. 담당자 전용 API입니다.
+            조건은 공개 때와 같습니다: 기수를 지정했으면 그 기수, 아니면 프로그램의 모든 기수에서 재학(ENROLLED) 중이고
+            사용 중지·삭제되지 않은 장학생. 공개 뒤 등록했거나 휴학에서 재학으로 바뀐 장학생이 들어갑니다.
+            이미 대상인 장학생은 그대로이고, 대상에서 빼지는 않습니다. 여러 번 눌러도 같은 사람이 두 번 들어가지 않습니다.
+            새 대상의 마감은 요청 마감과 같습니다.""",
+        responses = {
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "성공 (addedCount가 0이면 더할 사람 없음)"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                responseCode = "400", description = "INVALID_REQUEST - requestId가 올바르지 않습니다."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                responseCode = "401", description = "UNAUTHORIZED - 인증 정보가 없거나 만료되었습니다."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                responseCode = "403", description = "ACCESS_DENIED - 담당자 권한이 필요합니다."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                responseCode = "404", description = "REQUEST_NOT_FOUND - 요청을 찾을 수 없습니다."),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(
+                responseCode = "409", description = "REQUEST_NOT_IN_PROGRESS - 작성 중이거나 마감된 요청입니다.")
+        }
+    )
+    @PostMapping(value = "/v1/requests/{requestId}/targets/sync", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ApiResponse<RequestTargetSyncResponse> syncTargets(
+        @PathVariable("requestId") @Positive long requestId,
+        HttpServletRequest request
+    ) {
+        return ApiResponse.success(targetSyncService.sync(requestId), request.getRequestURI());
     }
 }
